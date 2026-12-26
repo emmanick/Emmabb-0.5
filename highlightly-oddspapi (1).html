@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today’s basketball games</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.45 system-ui,sans-serif;max-width:40rem;margin:auto;padding:1rem}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin:.3rem 0}
+table{width:100%;border-collapse:collapse}td{padding:.2rem;border-bottom:1px solid #8886}td input{padding:.2rem;margin:0}button.g{margin-bottom:0}
+h3{margin:1.2rem 0 .3rem;border-left:5px solid #c2551a;padding-left:.5rem}h3 small{display:inline-block;margin-left:.4rem;font-size:.75rem;border:1px solid;border-radius:1rem;padding:0 .4rem}
+table{font-size:.9rem;overflow-wrap:anywhere}th,td+td{text-align:right}th:first-child{text-align:left}.best{font-weight:700;border:2px solid #c2551a;padding:.5rem}
+h2{font-size:1rem;border-bottom:3px solid #c2551a;margin:1.2rem 0 .3rem}
+p{margin:.4rem 0}small{opacity:.7}
+
+:root{--bg:#eef1f4;--card:#fff;--ink:#14233b;--line:#cbd3de;--ball:#d4570f;--board:#14233b}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1727;--card:#18253b;--ink:#edf1f7;--line:#31425f;--ball:#ff8a3d;--board:#060c17}}
+body{font-family:Barlow,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--board);color:#ffb347;padding:1rem;border-radius:.4rem;border-bottom:6px solid var(--ball);text-align:center}
+h1,h2,h3,#out>p{font-family:'Barlow Condensed',system-ui,sans-serif}
+h1{margin:0;font-size:2.4rem}
+input{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:.4rem}
+button{background:var(--ball);color:#14233b;font-weight:600;border:0;border-radius:.4rem;cursor:pointer;min-height:2.75rem}
+button:disabled{opacity:.5}
+:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+summary{padding:.7rem 0;cursor:pointer;font-weight:600}
+#out>h2{font-size:1.5rem;border-color:var(--ink);margin-top:1.8rem}
+#out>p{font-size:1.45rem;line-height:1.15;margin:.1rem 0}
+#out>small{display:block;margin-top:.8rem}
+#out>div:not(:empty){background:var(--card);border:1px solid var(--line);border-radius:.4rem;padding:.75rem;margin-top:.5rem}
+h3{font-size:1.4rem;border-color:var(--ball)}
+table{background:var(--card);font-variant-numeric:tabular-nums;margin-bottom:.6rem}
+td,th{padding:.35rem .2rem;border-color:var(--line)}
+.best{border-color:var(--ball);border-radius:.4rem}
+h2{border-color:var(--ball)}
+</style></head><body>
+<header><h1>Today’s games</h1></header>
+<details id="keys" open><summary>Keys and bookmaker</summary>
+<input id="key" type="password" placeholder="Paste your Highlightly key" aria-label="API key" autocomplete="off">
+<input id="okey" type="password" placeholder="Paste your OddsPapi key" aria-label="OddsPapi key" autocomplete="off">
+<input id="book" value="pinnacle" aria-label="Bookmaker">
+</details>
+<button id="go">Show today’s games</button>
+<input id="f" placeholder="Filter by team or league" aria-label="Filter">
+<section><h2>My saved picks</h2><button id="chk">Check results</button><p id="sum" role="status"></p><div id="mine"></div></section>
+<p id="st" role="status"></p><div id="out"></div>
+<script>
+const $=id=>document.getElementById(id);let games=[];
+try{$('key').value=localStorage.getItem('hlkey')||'';if($('key').value&&localStorage.getItem('opkey'))$('keys').open=false}catch(e){}
+function add(tag,text){const el=document.createElement(tag);el.textContent=text;$('out').append(el)}
+function show(){
+ $('out').textContent='';let last='';const f=$('f').value.toLowerCase();
+ const lg=g=>(g.country&&g.country.name||'')+': '+g.league.name;
+ games.filter(g=>(lg(g)+g.homeTeam.name+g.awayTeam.name).toLowerCase().includes(f))
+ .sort((a,b)=>new Date(a.date)-new Date(b.date)||lg(a).localeCompare(lg(b)))
+ .forEach(g=>{
+  const t=new Date(g.date).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  if(t!==last){add('h2',t);last=t}
+  add('small',lg(g));
+  add('p',g.homeTeam.name+' vs '+g.awayTeam.name);
+  const sc=g.state.score||{},q=[1,2,3,4].filter(n=>sc['q'+n]).map(n=>'Q'+n+' '+sc['q'+n]).join(', ');
+  add('small',g.state.description+(sc.current?' '+sc.current:'')+(q?' ('+q+')':''));
+  const btn=document.createElement('button'),box=document.createElement('div');btn.className='g';btn.textContent='Project from last 5';
+  btn.onclick=()=>project(g,box,btn);$('out').append(btn,box);
+ });
+}
+$('go').onclick=async()=>{
+ $('st').textContent='Loading…';games=[];show();
+ try{
+  try{localStorage.setItem('hlkey',$('key').value)}catch(e){}
+  const d=new Date(),p=n=>String(n).padStart(2,'0'),day=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
+  const tz=encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  for(let off=0;off<500;off+=100){
+   const j=await api('matches?date='+day+'&timezone='+tz+'&limit=100&offset='+off),list=j.data||j;
+   games.push(...list);if(list.length<100)break}
+  $('st').textContent=games.length+' games on '+day;show();
+ }catch(e){$('st').textContent='Could not load: '+e.message;show()}
+};
+async function api(path){
+ const r=await fetch('https://basketball.highlightly.net/'+path,{headers:{'x-rapidapi-key':$('key').value.trim()}});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||j.error||'Service error '+r.status);return j}
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length,cache={};
+const pair=t=>{const m=/^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(t||'');return m?[+m[1],+m[2]]:null};
+async function last5(id,g){
+ cache[id]=cache[id]||await api('last-five-games?teamId='+id);
+ return (cache[id].data||cache[id]).filter(x=>x.id!==g.id&&x.date<g.date).map(x=>{
+  const q=[1,2,3,4].map(n=>pair(x.state.score['q'+n]));if(q.includes(null))return null;
+  return x.homeTeam.id===id?q:q.map(v=>[v[1],v[0]])}).filter(Boolean)}
+function row(table,name,p,hist,who){
+ const tr=table.insertRow(),inp=document.createElement('input');
+ tr.insertCell().textContent=name;tr.insertCell().textContent=p.toFixed(1);
+ inp.type='number';inp.step='0.5';inp.placeholder='line';inp.style.width='4.5rem';inp.setAttribute('aria-label',name+' line');tr.insertCell().append(inp);
+ const v=tr.insertCell();
+ let over=null,under=null;
+ for(let L=.5;L<400;L+=1){const r=hist.filter(x=>x>L).length/hist.length;
+  if(p-L>=1.5&&r>=.6)over=L;
+  if(under===null&&p-L<=-1.5&&r<=.4)under=L}
+ const need=table.insertRow().insertCell();need.colSpan=4;need.style.opacity=.75;
+ need.textContent=(over===null?'':'Over if line is '+over+' or lower. ')+(under===null?'':'Under if line is '+under+' or higher. ')+'Otherwise no bet.';
+ inp.oninput=()=>{setTimeout(()=>best(table.parentNode));const L=parseFloat(inp.value);if(!isFinite(L)){v.textContent='';v.dataset.score=0;return}
+  const s=hist.filter(x=>x!==L),r=s.length?s.filter(x=>x>L).length/s.length:.5;
+  const m=avg(hist),sd=Math.max(1,Math.sqrt(hist.reduce((t,x)=>t+(x-m)**2,0)/(hist.length-1)*(1+1/hist.length)));
+  const z=(p-L)/sd,k=1/(1+.2316419*Math.abs(z)),tail=Math.exp(-z*z/2)/2.5066283*k*(.31938153+k*(-.356563782+k*(1.781477937+k*(-1.821255978+k*1.330274429))));
+  const over=Math.min(95,Math.max(5,Math.round((z>=0?1-tail:tail)*100)));
+  const pick=p-L>=1.5&&r>=.6?'Over':p-L<=-1.5&&r<=.4?'Under':'No bet';
+  v.textContent=pick+'. Estimate: Over '+over+'%, Under '+(100-over)+'%';
+  v.dataset.score=pick==='No bet'?0:pick==='Over'?over:100-over;v.dataset.pick=pick+' '+L;
+  if(pick!=='No bet'){const sv=document.createElement('button');sv.textContent='Save pick';v.append(sv);
+   sv.onclick=()=>{const g=table.parentNode.g,qs=table.dataset.idx,id=[g.id,qs,who].join('-');
+    mine=mine.filter(x=>x.id!==id);mine.unshift({id,match:g.id,date:g.date,title:g.homeTeam.name+' vs '+g.awayTeam.name,market:(qs.length>1?'Full game':'Q'+(+qs+1))+' '+name,qs,who,side:pick,line:L,pct:+v.dataset.score,odds:'',res:''});
+    keep();sv.textContent='Saved'}}}}
+try{$('okey').value=localStorage.getItem('opkey')||''}catch(e){}
+const oc={};
+async function papi(path){
+ if(oc[path]&&Date.now()-oc[path].t<(path.startsWith('odds')?6e4:36e5))return oc[path].j;
+ const key=$('okey').value.trim();if(!key)throw new Error('Paste your OddsPapi key at the top.');
+ try{localStorage.setItem('opkey',key)}catch(e){}
+ const r=await fetch('https://api.oddspapi.io/v4/'+path+(path.includes('?')?'&':'?')+'apiKey='+encodeURIComponent(key));
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(r.status===429?'OddsPapi rate limit. Wait a few seconds and tap again.':(j.error&&j.error.message)||j.message||'OddsPapi error '+r.status);
+ oc[path]={t:Date.now(),j};return j}
+const words=n=>n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^a-z0-9]+/).filter(w=>w.length>2);
+const same=(a,b)=>{const y=words(b);return words(a).some(w=>y.includes(w))};
+async function lines(g,box){
+ const start=new Date(g.date),day=n=>new Date(+start+n*864e5).toISOString().slice(0,10);
+ const fx=await papi('fixtures?sportId=11&from='+day(0)+'&to='+day(1));
+ const found=fx.filter(f=>{const h=g.homeTeam.name,a=g.awayTeam.name,x=f.participant1Name||'',y=f.participant2Name||'';
+  return Math.abs(new Date(f.startTime)-start)<72e5&&((same(h,x)&&same(a,y))||(same(h,y)&&same(a,x)))});
+ if(found.length!==1)throw new Error('Could not match this game on OddsPapi. Type the lines in by hand.');
+ const meta={};(await papi('markets?sportId=11')).forEach(m=>meta[m.marketId]=m);
+ const odds=await papi('odds?fixtureId='+found[0].fixtureId),book=$('book').value.trim().toLowerCase();
+ const b=(odds.bookmakerOdds||{})[book];
+ if(!b)throw new Error('No odds from '+book+' for this game.');
+ const main={};
+ for(const [id,m] of Object.entries(b.markets||{})){
+  const d=meta[id];if(!d||!/^over under/i.test(d.marketName)||/team|player/i.test(d.marketName))continue;
+  const pr={};for(const o of d.outcomes){const q=m.outcomes&&m.outcomes[o.outcomeId],v=q&&q.players&&q.players['0'];if(v&&v.active)pr[o.outcomeName]=v.price}
+  if(!pr.Over||!pr.Under)continue;
+  const gap=Math.abs(pr.Over-pr.Under);
+  if(!main[d.period]||gap<main[d.period].gap)main[d.period]={gap,line:d.handicap,o:pr.Over,u:pr.Under}}
+ const got=[];
+ box.querySelectorAll('table[data-idx]').forEach(t=>{
+  const full=t.dataset.idx.length>1,m=full?main.fulltime||main.result:main['p'+(+t.dataset.idx+1)];
+  if(!m)return;
+  const inp=t.rows[1].querySelector('input');inp.value=m.line;inp.dispatchEvent(new Event('input'));
+  got.push((full?(main.fulltime?'Full game':'Full game incl. overtime'):'Q'+(+t.dataset.idx+1))+' '+m.line+' (over '+m.o+', under '+m.u+')')});
+ if(!got.length)throw new Error(book+' has no open total lines for this game.');
+ return got.join('; ')}
+function best(box){
+ let b=null;box.querySelectorAll('table[data-q]').forEach(t=>{const v=t.rows[1].cells[3];if(+v.dataset.score&&(!b||+v.dataset.score>b.s))b={s:+v.dataset.score,t:'Q'+t.dataset.q+' '+v.dataset.pick+' ('+v.dataset.score+'% estimate)'}});
+ const el=box.querySelector('.best');if(el)el.textContent='Best quarter: '+(b?b.t:'no pick yet. Enter the combined lines.')}
+async function project(g,box,btn){
+ box.textContent='Loading…';btn.disabled=true;box.g=g;
+ try{
+  const A=await last5(g.homeTeam.id,g),B=await last5(g.awayTeam.id,g);
+  if(A.length<3||B.length<3)throw new Error('Not enough games with quarter scores (need 3 for each team).');
+  box.textContent='Based on '+A.length+' and '+B.length+' games. Overtime not included.';
+  const names=[g.homeTeam.name,g.awayTeam.name];
+  const block=(title,idx)=>{
+   const pick=(G,i)=>G.map(m=>idx.reduce((t,q)=>t+m[q][i],0));
+   const a=(avg(pick(A,0))+avg(pick(B,1)))/2,b=(avg(pick(B,0))+avg(pick(A,1)))/2;
+   const tot=G=>G.map(m=>idx.reduce((t,q)=>t+m[q][0]+m[q][1],0));
+   const h=document.createElement('h3'),t=document.createElement('table');h.textContent=title;box.append(h);
+   if(idx.length===1){const q=idx[0];t.dataset.q=q+1;
+    for(const [on,label] of [[proj[q]===Math.max(...proj),'Highest projected'],[proj[q]===Math.min(...proj),'Lowest projected'],[spread[q]===Math.min(...spread),'Most consistent']])
+     if(on){const tag=document.createElement('small');tag.textContent=label;h.append(tag)}}
+   const stats=document.createElement('table');box.append(stats);
+   const add2=(cells,tag)=>{const tr=stats.insertRow();cells.forEach(x=>{const c=document.createElement(tag);c.textContent=x;tr.append(c)})};
+   add2(['Team','For','Against','Total'],'th');
+   [A,B].forEach((G,i)=>{const f=avg(pick(G,0)),ag=avg(pick(G,1));add2([names[i],f.toFixed(1),ag.toFixed(1),(f+ag).toFixed(1)],'td')});
+   add2(['Combined projection','','',(a+b).toFixed(1)],'th');
+   const w=document.createElement('p'),lead=a>=b?0:1,G=[A,B][lead];
+   w.textContent=Math.abs(a-b)<.5?'Winner: too close to call':'Winner: '+names[lead]+' (outscored the opponent here in '+G.filter(m=>idx.reduce((s,q)=>s+m[q][0]-m[q][1],0)>0).length+' of '+G.length+' games)';
+   box.append(w,t);
+   t.dataset.idx=idx.join('');t.insertRow().innerHTML='<td>Market</td><td>Proj.</td><td>Line</td><td>Call</td>';
+   row(t,'Combined',a+b,[...tot(A),...tot(B)],0);
+   row(t,names[0],a,[...pick(A,0),...pick(B,1)],1);
+   row(t,names[1],b,[...pick(B,0),...pick(A,1)],2)};
+  const proj=[0,1,2,3].map(q=>[...A,...B].reduce((s,m)=>s+m[q][0]+m[q][1],0)/(A.length+B.length)/1);
+  const spread=[0,1,2,3].map(q=>{const t=[...A,...B].map(m=>m[q][0]+m[q][1]),mu=avg(t);return avg(t.map(x=>(x-mu)**2))});
+  const top=document.createElement('p');top.className='best';box.append(top);
+  [0,1,2,3].forEach(q=>block('Quarter '+(q+1),[q]));block('Full game',[0,1,2,3]);best(box);
+  const fill=document.createElement('button'),msg=document.createElement('p');msg.setAttribute('role','status');top.after(fill,msg);
+  fill.textContent='Refresh lines';
+  fill.onclick=async()=>{fill.disabled=true;msg.textContent='Loading odds…';
+   try{msg.textContent=await lines(g,box)}catch(e){msg.textContent=e.message}fill.disabled=false};
+  fill.onclick();
+ }catch(e){box.textContent='Could not load: '+e.message;btn.disabled=false}
+}
+$('f').oninput=show;
+let mine=[];try{mine=JSON.parse(localStorage.getItem('picks'))||[]}catch(e){}
+function keep(){try{localStorage.setItem('picks',JSON.stringify(mine))}catch(e){}list()}
+function list(){
+ const box=$('mine');box.textContent='';
+ for(const x of mine){const d=document.createElement('p'),o=document.createElement('input'),del=document.createElement('button');
+  d.textContent=x.date.slice(0,10)+' '+x.title+': '+x.market+' '+x.side+' '+x.line+' ('+x.pct+'%) — '+(x.res||'waiting');
+  o.type='number';o.step='0.01';o.placeholder='odds you got';o.value=x.odds;o.setAttribute('aria-label','Odds');o.onchange=()=>{x.odds=o.value;keep()};
+  del.textContent='Remove';del.onclick=()=>{mine=mine.filter(y=>y!==x);keep()};box.append(d,o,del)}
+ const done=mine.filter(x=>x.res==='Won'||x.res==='Lost'),won=done.filter(x=>x.res==='Won').length;
+ const od=done.filter(x=>+x.odds>1),profit=od.reduce((t,x)=>t+(x.res==='Won'?x.odds-1:-1),0);
+ const band=(n,f)=>{const g=done.filter(f);return g.length?' '+n+': '+g.filter(x=>x.res==='Won').length+'/'+g.length+'.':''};
+ $('sum').textContent=done.length?'Won '+won+' of '+done.length+'.'+band('70% and up',x=>x.pct>=70)+band('Under 70%',x=>x.pct<70)+(od.length?' Profit at 1 unit each ('+od.length+' with odds): '+profit.toFixed(2)+'.':''):'No settled picks yet.';
+}
+$('chk').onclick=async()=>{
+ $('chk').disabled=true;const seen={};
+ try{for(const x of mine.filter(x=>!x.res)){
+  if(!seen[x.match]){const j=await api('matches/'+x.match);seen[x.match]=(j.data||j)[0]||j}
+  const st=seen[x.match].state,sc=st&&st.score||{};
+  if(!st||!/finished/i.test(st.description))continue;
+  let n=0,ok=true;for(const q of x.qs){const v=pair(sc['q'+(+q+1)]);if(!v){ok=false;break}n+=x.who===0?v[0]+v[1]:v[x.who-1]}
+  if(ok)x.res=n===x.line?'Push':(x.side==='Over')===(n>x.line)?'Won':'Lost'}
+  keep()}catch(e){keep();$('sum').textContent='Could not check: '+e.message}
+ $('chk').disabled=false};
+list();
+</script></body></html>
